@@ -2,98 +2,155 @@
 import streamlit as st
 import pandas as pd
 import joblib
+import numpy as np
 
-# Load trained model
-package = joblib.load("concrete_strength_model.joblib")
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
 
-model = package["model"]
-features = package["input_features"]
-model_features = package["model_features"]
-training_ranges = package["training_ranges"]
+st.set_page_config(
+    page_title="Concrete Strength Predictor",
+    page_icon="🏗️",
+    layout="centered"
+)
 
-# Application title
-st.title("Concrete Compressive Strength Predictor")
+st.title("🏗️ Concrete Compressive Strength Predictor")
 
 st.write(
     "Predict the compressive strength of concrete "
     "using its mix proportions and curing age."
 )
 
-st.subheader("Enter Concrete Mix Proportions")
+st.info(
+    "This application uses a HistGradientBoosting "
+    "regression model trained on the Zenodo concrete dataset."
+)
 
-# User inputs
-cement = st.number_input("Cement (kg/m³)", min_value=0.0, value=350.0)
-slag = st.number_input("Blast Furnace Slag (kg/m³)", min_value=0.0, value=100.0)
-fly_ash = st.number_input("Fly Ash (kg/m³)", min_value=0.0, value=0.0)
-water = st.number_input("Water (kg/m³)", min_value=0.0, value=180.0)
-sp = st.number_input("Superplasticizer (kg/m³)", min_value=0.0, value=5.0)
-coarse = st.number_input("Coarse Aggregate (kg/m³)", min_value=0.0, value=1000.0)
-fine = st.number_input("Fine Aggregate (kg/m³)", min_value=0.0, value=750.0)
-age = st.number_input("Curing Age (days)", min_value=1, value=28)
+# --------------------------------------------------
+# LOAD MODEL
+# --------------------------------------------------
 
-# Prediction button
-if st.button("Predict Compressive Strength"):
+@st.cache_resource
+def load_model():
+    package = joblib.load("final_concrete_strength_model.joblib")
+    return package
+
+package = load_model()
+
+model = package["model"]
+model_features = package["features"]
+
+# --------------------------------------------------
+# USER INPUTS
+# --------------------------------------------------
+
+st.header("Enter Concrete Mix Properties")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    cement = st.number_input(
+        "Cement (kg/m³)", min_value=0.0, value=300.0
+    )
+
+    slag = st.number_input(
+        "Blast Furnace Slag (kg/m³)", min_value=0.0, value=100.0
+    )
+
+    fly_ash = st.number_input(
+        "Fly Ash (kg/m³)", min_value=0.0, value=50.0
+    )
+
+    water = st.number_input(
+        "Water (kg/m³)", min_value=0.0, value=180.0
+    )
+
+with col2:
+    superplasticizer = st.number_input(
+        "Superplasticizer (kg/m³)", min_value=0.0, value=5.0
+    )
+
+    coarse_aggregate = st.number_input(
+        "Coarse Aggregate (kg/m³)", min_value=0.0, value=1000.0
+    )
+
+    fine_aggregate = st.number_input(
+        "Fine Aggregate (kg/m³)", min_value=0.0, value=700.0
+    )
+
+    age = st.number_input(
+        "Age (days)", min_value=1, value=28, step=1
+    )
+
+# --------------------------------------------------
+# FEATURE ENGINEERING AND PREDICTION
+# --------------------------------------------------
+
+if st.button("Predict Compressive Strength", type="primary"):
 
     total_binder = cement + slag + fly_ash
 
     if cement <= 0 or total_binder <= 0:
-        st.error("Cement and total binder must be greater than zero.")
+        st.error(
+            "Cement and total binder must be greater than zero."
+        )
 
     else:
 
-        # Calculate engineered features
         input_data = {
-            "Cement (kg/m3)": cement,
-            "Blast Furnace Slag (kg/m3)": slag,
-            "Fly Ash (kg/m3)": fly_ash,
-            "Water (kg/m3)": water,
-            "Superplasticizer (kg/m3)": sp,
-            "Coarse Aggregate (kg/m3)": coarse,
-            "Fine Aggregate (kg/m3)": fine,
-            "Age (day)": age,
+            "Cement": cement,
+            "Blast_Furnace_Slag": slag,
+            "Fly_Ash": fly_ash,
+            "Water": water,
+            "Superplasticizer": superplasticizer,
+            "Coarse_Aggregate": coarse_aggregate,
+            "Fine_Aggregate": fine_aggregate,
+            "Age": age,
 
-            "Total Binder (kg/m3)": total_binder,
-            "SCM (kg/m3)": slag + fly_ash,
-            "Total Aggregate (kg/m3)": coarse + fine,
-            "W_C": water / cement,
-            "W_B": water / total_binder,
-            "Slag_Binder": slag / total_binder,
-            "FlyAsh_Binder": fly_ash / total_binder,
-            "SP_Binder": sp / total_binder,
-            "Aggregate_Binder": (coarse + fine) / total_binder
+            "Total_Binder": total_binder,
+            "Total_SCM": slag + fly_ash,
+            "Total_Aggregate": coarse_aggregate + fine_aggregate,
+            "Water_Cement_Ratio": water / cement,
+            "Water_Binder_Ratio": water / total_binder
         }
 
-        # Arrange features in training order
-        input_df = pd.DataFrame([input_data])
-        input_df = input_df[model_features]
+        input_df = pd.DataFrame(
+            [input_data],
+            columns=model_features
+        )
 
-        # Predict
         prediction = model.predict(input_df)[0]
 
-        st.success(
-            f"Predicted Compressive Strength: {prediction:.2f} MPa"
+        st.success("Prediction completed!")
+
+        st.metric(
+            label="Predicted Compressive Strength",
+            value=f"{prediction:.2f} MPa"
         )
-
-        # Check training ranges
-        warnings = []
-
-        for feature in features:
-            value = input_data[feature]
-
-            minimum = training_ranges[feature]["min"]
-            maximum = training_ranges[feature]["max"]
-
-            if value < minimum or value > maximum:
-                warnings.append(feature)
-
-        if warnings:
-            st.warning(
-                "Some inputs are outside the training-data ranges: "
-                + ", ".join(warnings)
-            )
 
         st.caption(
-            "Research prototype only. Predictions require "
-            "experimental verification and should not be used "
-            "as the sole basis for industrial mix design."
+            "This is a model prediction, not a laboratory test result."
         )
+
+# --------------------------------------------------
+# MODEL INFORMATION
+# --------------------------------------------------
+
+with st.expander("About the Model"):
+
+    st.write("**Algorithm:** HistGradientBoostingRegressor")
+
+    st.write("**Training dataset:** Zenodo")
+
+    st.write("**Input features:** 13 (8 original + 5 engineered)")
+
+    st.write("**Test-set performance:**")
+
+    st.write("- MAE: 12.6391 MPa")
+    st.write("- RMSE: 15.6031 MPa")
+    st.write("- R²: 0.4260")
+
+    st.caption(
+        "Performance values represent the matched Zenodo-only "
+        "test evaluation from the project."
+    )
